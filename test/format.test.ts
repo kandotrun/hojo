@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import {
+  compactArea,
+  computeRemainingDays,
+  extractAttachmentNames,
+  formatDeadlineWithRemaining,
+  formatJstDateTime,
+  formatYen,
+  htmlToMarkdown,
+  normalizeArea,
+  truncateDetail,
+} from "../src/format";
+
+describe("normalizeArea", () => {
+  it("normalizes all 47 Japanese prefecture shorthands and special suffixes", () => {
+    expect(normalizeArea("広島")).toBe("広島県");
+    expect(normalizeArea("広島県")).toBe("広島県");
+    expect(normalizeArea("東京")).toBe("東京都");
+    expect(normalizeArea("東京都")).toBe("東京都");
+    expect(normalizeArea("大阪")).toBe("大阪府");
+    expect(normalizeArea("京都")).toBe("京都府");
+    expect(normalizeArea("北海道")).toBe("北海道");
+    expect(normalizeArea("北海")).toBe("北海道");
+    expect(normalizeArea("沖縄")).toBe("沖縄県");
+    expect(normalizeArea("全国")).toBe("全国");
+    expect(normalizeArea("  神奈川  ")).toBe("神奈川県");
+    expect(normalizeArea("hiroshima")).toBe("広島県");
+    expect(normalizeArea("Tokyo")).toBe("東京都");
+  });
+
+  it("handles empty and custom area inputs gracefully", () => {
+    expect(normalizeArea("")).toBeUndefined();
+    expect(normalizeArea("   ")).toBeUndefined();
+    expect(normalizeArea(null)).toBeUndefined();
+    expect(normalizeArea("東広島市")).toBe("東広島市");
+  });
+});
+
+describe("formatYen", () => {
+  it("formats Japanese yen amounts clearly with 万 and 億", () => {
+    expect(formatYen(500_000)).toBe("50万円");
+    expect(formatYen(10_000_000)).toBe("1,000万円");
+    expect(formatYen(150_000_000)).toBe("1億5,000万円");
+    expect(formatYen(100_000_000)).toBe("1億円");
+    expect(formatYen(158_000_000)).toBe("1億5,800万円");
+    expect(formatYen(5_000)).toBe("5,000円");
+    expect(formatYen(12_500)).toBe("1万2,500円");
+  });
+
+  it("handles zero and missing limits", () => {
+    expect(formatYen(0)).toBe("上限記載なし");
+    expect(formatYen(null)).toBe("上限記載なし");
+    expect(formatYen(undefined)).toBe("上限記載なし");
+  });
+});
+
+describe("JST date and remaining days formatting", () => {
+  it("converts UTC ISO timestamps (with or without seconds) to JST", () => {
+    expect(formatJstDateTime("2027-03-31T14:59:00.000Z")).toBe("2027-03-31 23:59 JST");
+    expect(formatJstDateTime("2023-04-03T00:00Z")).toBe("2023-04-03 09:00 JST");
+    expect(formatJstDateTime(null)).toBeNull();
+  });
+
+  it("computes remaining days and labels accurately", () => {
+    const nowMs = Date.parse("2026-12-11T01:00:00.000Z"); // 2026-12-11 10:00 JST
+    expect(computeRemainingDays("2026-12-11T08:00:00.000Z", nowMs)).toBe(0);
+    expect(formatDeadlineWithRemaining("2026-12-11T08:00:00.000Z", nowMs)).toBe(
+      "2026-12-11 17:00 JST（本日締切）"
+    );
+
+    expect(computeRemainingDays("2026-12-25T08:00:00.000Z", nowMs)).toBe(14);
+    expect(formatDeadlineWithRemaining("2026-12-25T08:00:00.000Z", nowMs)).toBe(
+      "2026-12-25 17:00 JST（残り14日）"
+    );
+
+    expect(computeRemainingDays("2026-12-10T14:59:00.000Z", nowMs)).toBe(-1);
+    expect(formatDeadlineWithRemaining("2026-12-10T14:59:00.000Z", nowMs)).toBe(
+      "2026-12-10 23:59 JST（受付終了）"
+    );
+  });
+});
+
+describe("compactArea", () => {
+  it("condenses 48-region nationwide lists to 全国", () => {
+    expect(compactArea("全国 / 北海道 / 青森県 / 東京都 / 広島県")).toBe("全国");
+  });
+
+  it("keeps short lists and summarizes long lists prioritizing preferred area", () => {
+    expect(compactArea("広島県 / 岡山県")).toBe("広島県・岡山県");
+    expect(
+      compactArea("北海道 / 宮城県 / 東京都 / 神奈川県 / 愛知県 / 広島県", "広島県")
+    ).toBe("広島県 他5地域");
+    expect(
+      compactArea("北海道 / 宮城県 / 東京都 / 神奈川県 / 愛知県 / 広島県")
+    ).toBe("北海道・宮城県・東京都 他3地域");
+  });
+});
+
+describe("htmlToMarkdown & truncateDetail", () => {
+  it("strips messy HTML, scripts, entities, and normalizes whitespace into compact Markdown", () => {
+    const html = `
+      <style>.x{color:red}</style>
+      <p><b style="color: rgb(0,111,173);">■目的・概要</b></p>
+      <p>中小企業のDX&amp;省エネを支援します。<br/>詳細は<a href="https://example.go.jp/info">公式案内</a>へ。</p>
+      <ul><li>対象: 中小企業&nbsp;全般</li><li>補助率: &#x31;/&#50;</li></ul>
+      <script>alert("xss")</script>
+    `;
+    const md = htmlToMarkdown(html);
+    expect(md).toContain("**■目的・概要**");
+    expect(md).toContain("中小企業のDX&省エネを支援します。");
+    expect(md).toContain("[公式案内](https://example.go.jp/info)");
+    expect(md).toContain("- 対象: 中小企業 全般");
+    expect(md).toContain("- 補助率: 1/2");
+    expect(md).not.toContain("<p>");
+    expect(md).not.toContain("alert");
+    expect(md).not.toContain("color:red");
+  });
+
+  it("truncates long detail text with an informative notice", () => {
+    const long = "あ".repeat(500);
+    const res = truncateDetail(long, 250);
+    expect(res.truncated).toBe(true);
+    expect(res.originalLength).toBe(500);
+    expect(res.text).toContain("全500文字中 250文字まで表示");
+  });
+});
+
+describe("extractAttachmentNames", () => {
+  it("strips Base64 data completely and returns deduplicated filenames only", () => {
+    const names = extractAttachmentNames([
+      { name: "公募要領.pdf", data: "JVBERi0xLjQK" + "A".repeat(100_000) },
+      { name: "公募要領.pdf", data: "DUPLICATE" },
+      { name: "  申請様式.docx ", data: "UEsDBBQAAAAI" },
+      { name: "", data: "IGNORED" },
+    ]);
+    expect(names).toEqual(["公募要領.pdf", "申請様式.docx"]);
+  });
+});
