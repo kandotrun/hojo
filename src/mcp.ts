@@ -51,7 +51,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        keyword: { type: "string", description: ">=2 chars (default 事業)" },
+        keyword: { type: "string", description: ">=2 chars (omit: 事業/補助/助成)" },
         area: { type: "string", description: "Prefecture or 全国" },
         acceptance: { type: "string", enum: ["open", "all"], default: "open" },
         use_purpose: { type: "string" },
@@ -188,6 +188,7 @@ async function handleToolCall(
           heading: "補助金検索結果",
           totalCount: result.totalCount,
           keyword: result.query.keyword,
+          defaultKeywords: result.query.defaultKeywords,
           area: result.query.area,
           acceptance: result.query.acceptance,
           sort: result.query.sort,
@@ -221,6 +222,7 @@ async function handleToolCall(
           heading: "締切間近の補助金（募集中）",
           totalCount: result.totalCount,
           keyword: result.query.keyword,
+          defaultKeywords: result.query.defaultKeywords,
           area: result.query.area,
           acceptance: "open",
           sort: "deadline",

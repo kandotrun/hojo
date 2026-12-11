@@ -403,13 +403,17 @@ export function formatSubsidyListMarkdown(
   meta: {
     heading: string;
     totalCount: number;
-    keyword: string;
+    keyword: string | null;
+    defaultKeywords?: readonly string[];
     area?: string;
     acceptance: "open" | "all";
     sort: string;
   }
 ): string {
-  const filters: string[] = [`keyword="${meta.keyword}"`];
+  const keywordFilter = meta.keyword
+    ? `keyword="${meta.keyword}"`
+    : `keyword=(広域: ${(meta.defaultKeywords ?? ["事業", "補助", "助成"]).join("/")})`;
+  const filters: string[] = [keywordFilter];
   if (meta.area) filters.push(`area="${meta.area}"`);
   filters.push(meta.acceptance === "open" ? "募集中のみ" : "終了分含む");
 

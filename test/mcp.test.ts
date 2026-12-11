@@ -253,6 +253,7 @@ describe("MCP Streamable HTTP + SEP-2640 protocol", () => {
       result: { content: Array<{ type: string; text: string }>; structuredContent?: unknown };
     };
     expect(searchBody.result.structuredContent).toBeUndefined();
+    expect(searchBody.result.content[0]?.text).toContain('keyword="省エネ"');
     expect(searchBody.result.content[0]?.text).toContain("省エネ設備導入補助金");
     expect(searchBody.result.content[0]?.text).toContain("500万円");
     expect(searchBody.result.content[0]?.text).toContain("残り9日");
@@ -285,6 +286,7 @@ describe("MCP Streamable HTTP + SEP-2640 protocol", () => {
     };
     expect(closingBody.result.structuredContent).toBeUndefined();
     expect(closingBody.result.content[0]?.text).toContain("締切間近の補助金");
+    expect(closingBody.result.content[0]?.text).toContain("keyword=(広域: 事業/補助/助成)");
     expect(closingBody.result.content[0]?.text).toContain("2026-12-20 17:00 JST（残り9日）");
 
     // 4. 0-result and 1-char error handling

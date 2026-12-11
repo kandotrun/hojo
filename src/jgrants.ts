@@ -17,7 +17,8 @@ import {
 
 export const JGRANTS_BASE_URL = "https://api.jgrants-portal.go.jp/exp";
 export const USER_AGENT = "hojo.2-38.com/1.0";
-export const DEFAULT_KEYWORD = "事業";
+export const DEFAULT_KEYWORDS = ["事業", "補助", "助成"] as const;
+export const DEFAULT_KEYWORD = DEFAULT_KEYWORDS[0];
 export const DEFAULT_LIMIT = 10;
 export const MAX_LIMIT = 30;
 export const LIST_CACHE_TTL_SECONDS = 900; // 15 min
@@ -43,7 +44,8 @@ export interface SearchSubsidiesResult {
   totalCount: number;
   returnedCount: number;
   query: {
-    keyword: string;
+    keyword: string | null;
+    defaultKeywords?: readonly string[];
     area?: string;
     acceptance: AcceptanceMode;
     usePurpose?: string;
@@ -143,9 +145,9 @@ export function clampLimit(value?: number): number {
   return Math.max(1, Math.min(MAX_LIMIT, Math.floor(value)));
 }
 
-export function validateKeyword(input?: string): string {
+export function validateKeyword(input?: string): string | null {
   const trimmed = input?.trim() ?? "";
-  if (trimmed.length === 0) return DEFAULT_KEYWORD;
+  if (trimmed.length === 0) return null;
   if ([...trimmed].length < 2) {
     throw new JGrantsInputError(
       `keyword は2文字以上で指定してください（入力: "${trimmed}"）。例: "IT", "省エネ", "事業"`
@@ -240,10 +242,54 @@ function normalizeDetail(
   };
 }
 
-function parseTimestamp(iso?: string | null): number {
-  if (!iso) return Number.POSITIVE_INFINITY;
+function parseValidTimestamp(iso?: string | null): number | null {
+  if (!iso) return null;
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function compareNullableTimestamps(
+  a: number | null,
+  b: number | null,
+  order: SortOrder
+): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return order === "ASC" ? a - b : b - a;
+}
+
+function sortRawSubsidies(
+  items: RawListSubsidy[],
+  sort: SortField,
+  order: SortOrder,
+  isBroadSweep: boolean
+): void {
+  if (sort === "deadline") {
+    items.sort((a, b) =>
+      compareNullableTimestamps(
+        parseValidTimestamp(a.acceptance_end_datetime),
+        parseValidTimestamp(b.acceptance_end_datetime),
+        order
+      )
+    );
+  } else if (sort === "start") {
+    items.sort((a, b) =>
+      compareNullableTimestamps(
+        parseValidTimestamp(a.acceptance_start_datetime),
+        parseValidTimestamp(b.acceptance_start_datetime),
+        order
+      )
+    );
+  } else if (sort === "created" && isBroadSweep) {
+    items.sort((a, b) =>
+      compareNullableTimestamps(
+        parseValidTimestamp(a.acceptance_start_datetime),
+        parseValidTimestamp(b.acceptance_start_datetime),
+        order
+      )
+    );
+  }
 }
 
 async function fetchCachedJson<T>(
@@ -315,11 +361,62 @@ async function fetchCachedJson<T>(
   return parsed;
 }
 
+async function fetchSubsidiesForKeywords(
+  keywords: readonly string[],
+  baseQuery: Record<string, string>,
+  options: JGrantsClientOptions
+): Promise<{ items: RawListSubsidy[]; singleResponseCount?: number }> {
+  if (keywords.length === 1) {
+    const qs = new URLSearchParams({ keyword: keywords[0]!, ...baseQuery });
+    const url = `${JGRANTS_BASE_URL}/v1/public/subsidies?${qs.toString()}`;
+    const data = await fetchCachedJson<RawListResponse>(url, LIST_CACHE_TTL_SECONDS, options);
+    const items = Array.isArray(data.result) ? data.result : [];
+    const singleResponseCount =
+      typeof data.metadata?.resultset?.count === "number"
+        ? data.metadata.resultset.count
+        : undefined;
+    return { items, singleResponseCount };
+  }
+
+  const settled = await Promise.allSettled(
+    keywords.map((kw) => {
+      const qs = new URLSearchParams({ keyword: kw, ...baseQuery });
+      const url = `${JGRANTS_BASE_URL}/v1/public/subsidies?${qs.toString()}`;
+      return fetchCachedJson<RawListResponse>(url, LIST_CACHE_TTL_SECONDS, options);
+    })
+  );
+
+  const merged: RawListSubsidy[] = [];
+  let succeededCount = 0;
+  let firstError: unknown = null;
+
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      succeededCount += 1;
+      if (Array.isArray(res.value.result)) {
+        merged.push(...res.value.result);
+      }
+    } else if (firstError === null) {
+      firstError = res.reason;
+    }
+  }
+
+  if (succeededCount === 0) {
+    throw firstError instanceof Error
+      ? firstError
+      : new JGrantsUpstreamError("JグランツAPIの取得に失敗しました", 502);
+  }
+
+  return { items: merged };
+}
+
 export async function searchSubsidies(
   params: SearchSubsidiesParams = {},
   options: JGrantsClientOptions = {}
 ): Promise<SearchSubsidiesResult> {
-  const keyword = validateKeyword(params.keyword);
+  const explicitKeyword = validateKeyword(params.keyword);
+  const isBroadSweep = explicitKeyword === null;
+  const keywords: readonly string[] = isBroadSweep ? DEFAULT_KEYWORDS : [explicitKeyword];
   const area = normalizeArea(params.area);
   const acceptance: AcceptanceMode = params.acceptance === "all" ? "all" : "open";
   const sort: SortField =
@@ -332,22 +429,23 @@ export async function searchSubsidies(
       : defaultOrderForSort(sort);
   const limit = clampLimit(params.limit);
 
-  const qs = new URLSearchParams({
-    keyword,
+  const baseQuery: Record<string, string> = {
     sort: mapSortToUpstream(sort),
     order,
     acceptance: acceptance === "open" ? "1" : "0",
-  });
-  if (area) qs.set("target_area_search", area);
-  if (params.usePurpose?.trim()) qs.set("use_purpose", params.usePurpose.trim());
-  if (params.industry?.trim()) qs.set("industry", params.industry.trim());
-  if (params.employees?.trim()) qs.set("target_number_of_employees", params.employees.trim());
+  };
+  if (area) baseQuery.target_area_search = area;
+  if (params.usePurpose?.trim()) baseQuery.use_purpose = params.usePurpose.trim();
+  if (params.industry?.trim()) baseQuery.industry = params.industry.trim();
+  if (params.employees?.trim()) baseQuery.target_number_of_employees = params.employees.trim();
 
-  const url = `${JGRANTS_BASE_URL}/v1/public/subsidies?${qs.toString()}`;
-  const data = await fetchCachedJson<RawListResponse>(url, LIST_CACHE_TTL_SECONDS, options);
+  const { items: rawList, singleResponseCount } = await fetchSubsidiesForKeywords(
+    keywords,
+    baseQuery,
+    options
+  );
   const nowMs = (options.nowMs ?? Date.now)();
 
-  const rawList = Array.isArray(data.result) ? data.result : [];
   // Deduplicate by id while preserving order
   const deduped: RawListSubsidy[] = [];
   const seenIds = new Set<string>();
@@ -358,20 +456,8 @@ export async function searchSubsidies(
     deduped.push(item);
   }
 
-  // Deterministic client-side sort for deadline/start since upstream jGrants can return unsorted slices
-  if (sort === "deadline") {
-    deduped.sort((a, b) => {
-      const ta = parseTimestamp(a.acceptance_end_datetime);
-      const tb = parseTimestamp(b.acceptance_end_datetime);
-      return order === "ASC" ? ta - tb : tb - ta;
-    });
-  } else if (sort === "start") {
-    deduped.sort((a, b) => {
-      const ta = parseTimestamp(a.acceptance_start_datetime);
-      const tb = parseTimestamp(b.acceptance_start_datetime);
-      return order === "ASC" ? ta - tb : tb - ta;
-    });
-  }
+  // Deterministic client-side sort (always placing null/missing dates at the end)
+  sortRawSubsidies(deduped, sort, order, isBroadSweep);
 
   const sliced = deduped.slice(0, limit);
   const items = sliced
@@ -379,15 +465,16 @@ export async function searchSubsidies(
     .filter((x): x is NormalizedSubsidySummary => x !== null);
 
   const totalCount =
-    typeof data.metadata?.resultset?.count === "number"
-      ? data.metadata.resultset.count
+    singleResponseCount !== undefined && singleResponseCount > rawList.length
+      ? singleResponseCount
       : deduped.length;
 
   return {
     totalCount,
     returnedCount: items.length,
     query: {
-      keyword,
+      keyword: explicitKeyword,
+      ...(isBroadSweep ? { defaultKeywords: [...DEFAULT_KEYWORDS] } : {}),
       area,
       acceptance,
       usePurpose: params.usePurpose?.trim() || undefined,
@@ -405,40 +492,41 @@ export async function listClosingSoon(
   params: { area?: string; keyword?: string; limit?: number } = {},
   options: JGrantsClientOptions = {}
 ): Promise<SearchSubsidiesResult> {
-  const keyword = validateKeyword(params.keyword);
+  const explicitKeyword = validateKeyword(params.keyword);
+  const isBroadSweep = explicitKeyword === null;
+  const keywords: readonly string[] = isBroadSweep ? DEFAULT_KEYWORDS : [explicitKeyword];
   const area = normalizeArea(params.area);
   const limit = clampLimit(params.limit);
 
-  const qs = new URLSearchParams({
-    keyword,
+  const baseQuery: Record<string, string> = {
     sort: "acceptance_end_datetime",
     order: "ASC",
     acceptance: "1",
-  });
-  if (area) qs.set("target_area_search", area);
+  };
+  if (area) baseQuery.target_area_search = area;
 
-  const url = `${JGRANTS_BASE_URL}/v1/public/subsidies?${qs.toString()}`;
-  const data = await fetchCachedJson<RawListResponse>(url, LIST_CACHE_TTL_SECONDS, options);
+  const { items: rawList } = await fetchSubsidiesForKeywords(keywords, baseQuery, options);
   const nowMs = (options.nowMs ?? Date.now)();
 
-  const rawList = Array.isArray(data.result) ? data.result : [];
   const deduped: RawListSubsidy[] = [];
   const seenIds = new Set<string>();
   for (const item of rawList) {
     const id = item?.id?.trim();
     if (!id || seenIds.has(id)) continue;
-    const endMs = parseTimestamp(item.acceptance_end_datetime);
+    const endMs = parseValidTimestamp(item.acceptance_end_datetime);
     // Exclude already-expired subsidies in closing-soon list
-    if (Number.isFinite(endMs) && endMs < nowMs) continue;
+    if (endMs !== null && endMs < nowMs) continue;
     seenIds.add(id);
     deduped.push(item);
   }
 
-  deduped.sort((a, b) => {
-    const ta = parseTimestamp(a.acceptance_end_datetime);
-    const tb = parseTimestamp(b.acceptance_end_datetime);
-    return ta - tb;
-  });
+  deduped.sort((a, b) =>
+    compareNullableTimestamps(
+      parseValidTimestamp(a.acceptance_end_datetime),
+      parseValidTimestamp(b.acceptance_end_datetime),
+      "ASC"
+    )
+  );
 
   const sliced = deduped.slice(0, limit);
   const items = sliced
@@ -449,7 +537,8 @@ export async function listClosingSoon(
     totalCount: deduped.length,
     returnedCount: items.length,
     query: {
-      keyword,
+      keyword: explicitKeyword,
+      ...(isBroadSweep ? { defaultKeywords: [...DEFAULT_KEYWORDS] } : {}),
       area,
       acceptance: "open",
       sort: "deadline",

@@ -197,11 +197,19 @@ describe("REST API endpoints", () => {
       "https://hojo.2-38.com/v1/subsidies?area=%E5%BA%83%E5%B3%B6&sort=deadline&limit=2"
     );
     expect(res.status).toBe(200);
-    expect(urls[0]).toContain("keyword=%E4%BA%8B%E6%A5%AD");
+    expect(urls).toHaveLength(3);
+    expect(urls.map((u) => new URL(u).searchParams.get("keyword"))).toEqual(["事業", "補助", "助成"]);
     expect(urls[0]).toContain("target_area_search=%E5%BA%83%E5%B3%B6%E7%9C%8C");
     expect(urls[0]).toContain("acceptance=1");
 
-    const body = (await res.json()) as { items: Array<{ id: string; maxLimitFormatted: string }> };
+    const body = (await res.json()) as {
+      totalCount: number;
+      query: { keyword: string | null; defaultKeywords?: string[] };
+      items: Array<{ id: string; maxLimitFormatted: string }>;
+    };
+    expect(body.query.keyword).toBeNull();
+    expect(body.query.defaultKeywords).toEqual(["事業", "補助", "助成"]);
+    expect(body.totalCount).toBe(3);
     expect(body.items).toHaveLength(2);
     // Deduplicated and sorted ASC by acceptance_end_datetime
     expect(body.items[0]?.id).toBe("a0WJ200000PAST0003");
@@ -213,7 +221,18 @@ describe("REST API endpoints", () => {
     expect(mdRes.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     const md = await mdRes.text();
     expect(md).toContain("# 補助金検索結果");
+    expect(md).toContain("keyword=(広域: 事業/補助/助成)");
     expect(md).toContain("1億5,000万円");
+
+    // Explicit keyword triggers only 1 upstream call and displays keyword="..."
+    const beforeExplicit = urls.length;
+    const explicitMdRes = await app.request(
+      "https://hojo.2-38.com/v1/subsidies?q=%E7%9C%81%E3%82%A8%E3%83%8D&area=%E5%BA%83%E5%B3%B6&format=md"
+    );
+    expect(explicitMdRes.status).toBe(200);
+    expect(urls.length - beforeExplicit).toBe(1);
+    const explicitMd = await explicitMdRes.text();
+    expect(explicitMd).toContain('keyword="省エネ"');
   });
 
   it("rejects 1-char keyword with 400 and handles 0-result search cleanly", async () => {

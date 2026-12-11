@@ -141,7 +141,7 @@ export function createApp(clientOptions: JGrantsClientOptions = {}): Hono {
 
   // REST: Search subsidies
   app.get("/v1/subsidies", async (c) => {
-    const q = c.req.query("q") ?? c.req.query("keyword");
+    const q = c.req.query("q")?.trim() || c.req.query("keyword");
     const area = c.req.query("area");
     const acceptanceParam = c.req.query("acceptance")?.toLowerCase();
     const acceptance = acceptanceParam === "all" ? "all" : "open";
@@ -169,6 +169,7 @@ export function createApp(clientOptions: JGrantsClientOptions = {}): Hono {
           heading: "補助金検索結果",
           totalCount: result.totalCount,
           keyword: result.query.keyword,
+          defaultKeywords: result.query.defaultKeywords,
           area: result.query.area,
           acceptance: result.query.acceptance,
           sort: result.query.sort,
@@ -217,7 +218,7 @@ export function createApp(clientOptions: JGrantsClientOptions = {}): Hono {
   // REST: Closing soon
   app.get("/v1/closing-soon", async (c) => {
     const area = c.req.query("area");
-    const q = c.req.query("q") ?? c.req.query("keyword");
+    const q = c.req.query("q")?.trim() || c.req.query("keyword");
     const limit = parseOptionalInt(c.req.query("limit"));
 
     try {
@@ -228,6 +229,7 @@ export function createApp(clientOptions: JGrantsClientOptions = {}): Hono {
           heading: "締切間近の補助金（募集中）",
           totalCount: result.totalCount,
           keyword: result.query.keyword,
+          defaultKeywords: result.query.defaultKeywords,
           area: result.query.area,
           acceptance: "open",
           sort: "deadline",
