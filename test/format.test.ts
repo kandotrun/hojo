@@ -12,6 +12,12 @@ import {
 } from "../src/format";
 
 describe("normalizeArea", () => {
+  it("accepts mixed-width romanized prefectures and preserves unknown names", () => {
+    expect(normalizeArea("　ＴｏＫＹＯ ")).toBe("東京都");
+    expect(normalizeArea("ｈｉＲＯshima")).toBe("広島県");
+    expect(normalizeArea("Ａ地区")).toBe("Ａ地区");
+  });
+
   it("normalizes all 47 Japanese prefecture shorthands and special suffixes", () => {
     expect(normalizeArea("広島")).toBe("広島県");
     expect(normalizeArea("広島県")).toBe("広島県");
