@@ -128,7 +128,8 @@ export function normalizeArea(input?: string | null): string | undefined {
   if (!input) return undefined;
   const trimmed = input.replace(/[\s\u3000]+/g, "").trim();
   if (!trimmed) return undefined;
-  return PREFECTURE_MAP.get(trimmed) ?? PREFECTURE_MAP.get(trimmed.toLowerCase()) ?? trimmed;
+  const lookup = trimmed.normalize("NFKC").toLowerCase();
+  return PREFECTURE_MAP.get(lookup) ?? trimmed;
 }
 
 export function formatYen(amount?: number | null): string {
