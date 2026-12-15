@@ -142,3 +142,11 @@ describe("extractAttachmentNames", () => {
     expect(names).toEqual(["公募要領.pdf", "申請様式.docx"]);
   });
 });
+
+it("keeps subsidy excerpts well formed at a supplementary character", () => {
+  const prefix = "a".repeat(199);
+  const result = truncateDetail(prefix + "𠮷野", 200);
+  expect(result.text.split("\n")[0]).toBe(prefix);
+  expect(result.originalLength).toBe(202);
+  expect(truncateDetail(prefix + "𠮷野", 201).text.split("\n")[0]).toBe(prefix + "𠮷");
+});
