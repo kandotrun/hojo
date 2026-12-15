@@ -334,7 +334,9 @@ export function truncateDetail(
   if (originalLength <= limit) {
     return { text, truncated: false, originalLength };
   }
-  const sliced = text.slice(0, limit).trimEnd();
+  // Keep the existing UTF-16 length budget without splitting a surrogate pair.
+  const end = /[\uD800-\uDBFF]/.test(text.charAt(limit - 1)) ? limit - 1 : limit;
+  const sliced = text.slice(0, end).trimEnd();
   return {
     text: `${sliced}\n\n…（全${originalLength.toLocaleString("en-US")}文字中 ${limit.toLocaleString("en-US")}文字まで表示。全文は公式ページ参照）`,
     truncated: true,
