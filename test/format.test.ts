@@ -150,3 +150,11 @@ it("keeps subsidy excerpts well formed at a supplementary character", () => {
   expect(result.originalLength).toBe(202);
   expect(truncateDetail(prefix + "𠮷野", 201).text.split("\n")[0]).toBe(prefix + "𠮷");
 });
+
+it("distinguishes tomorrow, due now and expired at JST midnight", () => {
+  const deadline = "2026-12-31T15:00:00Z";
+  const midnight = Date.parse(deadline);
+  expect(computeRemainingDays(deadline, midnight - 1)).toBe(1);
+  expect(computeRemainingDays(deadline, midnight)).toBe(0);
+  expect(computeRemainingDays(deadline, midnight + 1)).toBe(-1);
+});
