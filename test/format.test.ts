@@ -162,8 +162,9 @@ it("distinguishes tomorrow, due now and expired at JST midnight", () => {
 
 it("preserves escaped entities in links without double-decoding and handles uppercase/surrogate refs", () => {
   const html =
-    '<p>詳細は<a href="https://example.go.jp/?a=1&amp;amp;copy=2">&lt;重要&gt; 公募要領</a>を確認してください。</p>';
+    '<p>詳細は<a href="https://example.go.jp/?a=1&amp;amp;copy=2">&lt;重要&gt; 公募要領</a>を確認してください。<strong><a href="/relative"></a></strong></p>';
   const md = htmlToMarkdown(html);
   expect(md).toContain("[<重要> 公募要領](https://example.go.jp/?a=1&amp;copy=2)");
+  expect(md).not.toContain("****");
   expect(decodeHtmlEntities("&#X3042;&#xD800;&#1114112;")).toBe("あ&#xD800;&#1114112;");
 });

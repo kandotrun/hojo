@@ -254,12 +254,26 @@ export function htmlToMarkdown(raw?: string | null): string {
   // Drop script/style blocks completely
   s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
 
-  // Stash rendered links behind collision-free placeholders so later tag stripping
+  // Stash rendered links behind a collision-free placeholder so later tag stripping
   // and entity decoding do not strip decoded angle brackets or double-decode URLs.
-  let linkSentinel = "\uE000HOJOLINK";
-  while (s.includes(linkSentinel)) {
-    linkSentinel += "_";
-  }
+  let linkSentinel: string | null = null;
+  let decodedForCollisionCheck: string | null = null;
+  const getLinkSentinel = (): string => {
+    if (linkSentinel !== null) return linkSentinel;
+    decodedForCollisionCheck = decodeHtmlEntities(s);
+    const nonce =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().replace(/-/g, "")
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    let candidate = `\uE000HOJOLINK_${nonce}_`;
+    let salt = 0;
+    while (s.includes(candidate) || decodedForCollisionCheck.includes(candidate)) {
+      salt += 1;
+      candidate = `\uE000HOJOLINK_${nonce}_${salt}_`;
+    }
+    linkSentinel = candidate;
+    return linkSentinel;
+  };
   const renderedLinks: string[] = [];
 
   // Links: <a href="...">text</a>
@@ -276,8 +290,9 @@ export function htmlToMarkdown(raw?: string | null): string {
       } else {
         rendered = `[${label}](${href})`;
       }
+      if (!rendered) return "";
       const idx = renderedLinks.push(rendered) - 1;
-      return `${linkSentinel}${idx}\uE001`;
+      return `${getLinkSentinel()}${idx}\uE001`;
     }
   );
 
@@ -311,7 +326,7 @@ export function htmlToMarkdown(raw?: string | null): string {
   s = decodeHtmlEntities(s);
 
   // Restore rendered links after tag stripping and entity decoding
-  if (renderedLinks.length > 0) {
+  if (renderedLinks.length > 0 && linkSentinel !== null) {
     const escapedSentinel = linkSentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     s = s.replace(new RegExp(`${escapedSentinel}(\\d+)\uE001`, "g"), (_m, idxStr: string) => {
       return renderedLinks[Number(idxStr)] ?? "";
