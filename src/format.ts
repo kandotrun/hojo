@@ -230,16 +230,16 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 export function decodeHtmlEntities(input: string): string {
-  return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, entity: string) => {
+  return input.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, entity: string) => {
     if (entity.startsWith("#x") || entity.startsWith("#X")) {
       const code = Number.parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
         ? String.fromCodePoint(code)
         : match;
     }
     if (entity.startsWith("#")) {
       const code = Number.parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
         ? String.fromCodePoint(code)
         : match;
     }
@@ -254,15 +254,30 @@ export function htmlToMarkdown(raw?: string | null): string {
   // Drop script/style blocks completely
   s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
 
+  // Stash rendered links behind collision-free placeholders so later tag stripping
+  // and entity decoding do not strip decoded angle brackets or double-decode URLs.
+  let linkSentinel = "\uE000HOJOLINK";
+  while (s.includes(linkSentinel)) {
+    linkSentinel += "_";
+  }
+  const renderedLinks: string[] = [];
+
   // Links: <a href="...">text</a>
   s = s.replace(
     /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
     (_m, h1: string, h2: string, h3: string, inner: string) => {
       const href = decodeHtmlEntities((h1 || h2 || h3 || "").trim());
       const label = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-      if (!href || !/^https?:\/\//i.test(href)) return label;
-      if (!label || label === href) return href;
-      return `[${label}](${href})`;
+      let rendered: string;
+      if (!href || !/^https?:\/\//i.test(href)) {
+        rendered = label;
+      } else if (!label || label === href) {
+        rendered = href;
+      } else {
+        rendered = `[${label}](${href})`;
+      }
+      const idx = renderedLinks.push(rendered) - 1;
+      return `${linkSentinel}${idx}\uE001`;
     }
   );
 
@@ -294,6 +309,14 @@ export function htmlToMarkdown(raw?: string | null): string {
 
   // Decode entities
   s = decodeHtmlEntities(s);
+
+  // Restore rendered links after tag stripping and entity decoding
+  if (renderedLinks.length > 0) {
+    const escapedSentinel = linkSentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(`${escapedSentinel}(\\d+)\uE001`, "g"), (_m, idxStr: string) => {
+      return renderedLinks[Number(idxStr)] ?? "";
+    });
+  }
 
   // Clean whitespace line by line
   const lines = s
