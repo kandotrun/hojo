@@ -326,8 +326,8 @@ export function htmlToMarkdown(raw?: string | null): string {
   s = decodeHtmlEntities(s);
 
   // Restore rendered links after tag stripping and entity decoding
-  if (renderedLinks.length > 0 && linkSentinel !== null) {
-    const escapedSentinel = linkSentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (renderedLinks.length > 0) {
+    const escapedSentinel = getLinkSentinel().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     s = s.replace(new RegExp(`${escapedSentinel}(\\d+)\uE001`, "g"), (_m, idxStr: string) => {
       return renderedLinks[Number(idxStr)] ?? "";
     });
