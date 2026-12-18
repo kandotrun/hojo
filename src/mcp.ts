@@ -248,6 +248,9 @@ async function handleSingleRpc(
   req: JsonRpcRequest,
   clientOptions: JGrantsClientOptions
 ): Promise<JsonRpcResponse | null> {
+  if (req?.id != null && typeof req.id !== "string" && typeof req.id !== "number") {
+    return err(null, -32600, "Invalid Request: invalid id");
+  }
   if (!req || typeof req !== "object" || req.jsonrpc !== "2.0" || typeof req.method !== "string") {
     return err(req?.id ?? null, -32600, "Invalid Request");
   }
