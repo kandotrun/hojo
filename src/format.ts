@@ -197,7 +197,7 @@ export function compactArea(raw?: string | null, preferredArea?: string): string
   const parts = Array.from(
     new Set(
       raw
-        .split(/[\/／、,]+/)
+        .split(/[\/／、,，]+/)
         .map((s) => s.trim())
         .filter(Boolean)
     )
