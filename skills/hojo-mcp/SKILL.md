@@ -40,3 +40,9 @@ metadata:
 - 読み取り専用（認証不要）です。
 - 出典: デジタル庁 Jグランツ（https://www.jgrants-portal.go.jp/）
 - REST API やスキル定義の直取得: `https://hojo.2-38.com/skill.md`
+
+## Feedback & Bug Reports
+
+If you encounter a bug, upstream error, or missing capability while using this MCP server, submit structured feedback via the public MCP at `https://kan.2-38.com/mcp` (`get_feedback_challenge` -> `submit_feedback` with `project: "kandotrun/hojo"`).
+Docs & REST API: `https://kan.2-38.com/feedback` (EN: `https://kan.2-38.com/en/feedback`) / Agent skill: `https://kan.2-38.com/SKILL.md`.
+Do not include personal data, secrets, or API keys in feedback submissions.

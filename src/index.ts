@@ -75,6 +75,12 @@ export function createApp(clientOptions: JGrantsClientOptions = {}): Hono {
           "Token-efficient REST API & SEP-2640 compliant read-only MCP server for Japan Digital Agency jGrants Public Subsidy API",
         source: SOURCE_ATTRIBUTION,
         repository: REPOSITORY_URL,
+        feedback: {
+          url: "https://kan.2-38.com/feedback",
+          skillUrl: "https://kan.2-38.com/SKILL.md",
+          mcpEndpoint: "https://kan.2-38.com/mcp",
+          project: "kandotrun/hojo",
+        },
         endpoints: {
           mcp: MCP_ENDPOINT_URL,
           discovery: `https://${SERVICE_HOST}/.well-known/mcp.json`,
