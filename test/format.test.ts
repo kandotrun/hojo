@@ -190,3 +190,23 @@ it("extracts exact href attributes without matching data-href or attribute value
   expect(md).toContain("安全確認");
   expect(md).not.toContain("javascript:");
 });
+
+it("handles quoted > in anchor attributes, custom <a-*> elements, non-ASCII attrs, and unclosed anchors", () => {
+  const html = [
+    '<p><a href="https://example.go.jp/?filter=amount>100">金額条件</a></p>',
+    '<p><a title="a > b" href="https://example.go.jp/compare">比較表</a></p>',
+    '<p><a-card><a href="https://example.go.jp/apply">申請案内</a></a-card></p>',
+    '<p><a data-💡href="https://wrong.example" href="https://example.go.jp/real">正式案内</a></p>',
+    '<p><a href=https://example.go.jp/>トップ</a></p>',
+    '<p><a href="https://example.go.jp/?filter=x>1">未閉鎖テキスト</p>',
+  ].join("");
+  const md = htmlToMarkdown(html);
+  expect(md).toContain("[金額条件](https://example.go.jp/?filter=amount>100)");
+  expect(md).toContain("[比較表](https://example.go.jp/compare)");
+  expect(md).toContain("[申請案内](https://example.go.jp/apply)");
+  expect(md).toContain("[正式案内](https://example.go.jp/real)");
+  expect(md).toContain("[トップ](https://example.go.jp/)");
+  expect(md).toContain("未閉鎖テキスト");
+  expect(md).not.toContain("wrong.example");
+  expect(md).not.toContain('1">');
+});

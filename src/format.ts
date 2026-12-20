@@ -248,7 +248,7 @@ export function decodeHtmlEntities(input: string): string {
 }
 
 const HTML_ATTR_RE =
-  /([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
+  /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
 
 function extractHrefAttr(attrs: string): string | null {
   HTML_ATTR_RE.lastIndex = 0;
@@ -259,6 +259,84 @@ function extractHrefAttr(attrs: string): string | null {
     }
   }
   return null;
+}
+
+function replaceAnchorTags(
+  html: string,
+  renderAnchor: (rawHref: string, inner: string) => string,
+): string {
+  const lower = html.toLowerCase();
+  const closeAnchorRe = /<\/a\s*>/gi;
+  let out = "";
+  let pos = 0;
+
+  while (pos < html.length) {
+    const start = lower.indexOf("<a", pos);
+    if (start === -1) {
+      out += html.slice(pos);
+      break;
+    }
+
+    // Require an exact <a> tag name so custom elements like <a-card> are never consumed.
+    const nextCh = html.charAt(start + 2);
+    if (nextCh !== ">" && nextCh !== "/" && !/\s/.test(nextCh)) {
+      out += html.slice(pos, start + 2);
+      pos = start + 2;
+      continue;
+    }
+
+    // Scan opening tag attributes in a quote-aware manner so '>' inside quotes does not end the tag.
+    let openEnd = -1;
+    let quote: '"' | "'" | null = null;
+    for (let i = start + 2; i < html.length; i++) {
+      const ch = html.charAt(i);
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        openEnd = i;
+        break;
+      }
+    }
+
+    if (openEnd === -1) {
+      out += html.slice(pos);
+      break;
+    }
+
+    const attrs = html.slice(start + 2, openEnd);
+    if (/(?:^|[\s"'])\/\s*$/.test(attrs)) {
+      out += html.slice(pos, openEnd + 1);
+      pos = openEnd + 1;
+      continue;
+    }
+
+    const rawHref = extractHrefAttr(attrs);
+    if (rawHref === null) {
+      // Non-link anchor (e.g. <a name="..."> or <a data-href="...">): drop the opening tag only
+      // so nested formatting or links remain intact.
+      out += html.slice(pos, start);
+      pos = openEnd + 1;
+      continue;
+    }
+
+    closeAnchorRe.lastIndex = openEnd + 1;
+    const closeMatch = closeAnchorRe.exec(html);
+    if (!closeMatch) {
+      // No closing </a> exists anywhere in the remainder, so no later <a href> can match either.
+      out += html.slice(pos, start);
+      out += html.slice(openEnd + 1);
+      break;
+    }
+
+    const inner = html.slice(openEnd + 1, closeMatch.index);
+    out += html.slice(pos, start);
+    out += renderAnchor(rawHref, inner);
+    pos = closeMatch.index + closeMatch[0].length;
+  }
+
+  return out;
 }
 
 export function htmlToMarkdown(raw?: string | null): string {
@@ -291,28 +369,21 @@ export function htmlToMarkdown(raw?: string | null): string {
   const renderedLinks: string[] = [];
 
   // Links: <a href="...">text</a>
-  s = s.replace(
-    /<a\b([^>]*)>([\s\S]*?)<\/a>/gi,
-    (_m, attrs: string, inner: string) => {
-      const rawHref = extractHrefAttr(attrs);
-      if (rawHref === null) {
-        return inner;
-      }
-      const href = decodeHtmlEntities(rawHref.trim());
-      const label = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
-      let rendered: string;
-      if (!href || !/^https?:\/\//i.test(href)) {
-        rendered = label;
-      } else if (!label || label === href) {
-        rendered = href;
-      } else {
-        rendered = `[${label}](${href})`;
-      }
-      if (!rendered) return "";
-      const idx = renderedLinks.push(rendered) - 1;
-      return `${getLinkSentinel()}${idx}\uE001`;
+  s = replaceAnchorTags(s, (rawHref, inner) => {
+    const href = decodeHtmlEntities(rawHref.trim());
+    const label = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    let rendered: string;
+    if (!href || !/^https?:\/\//i.test(href)) {
+      rendered = label;
+    } else if (!label || label === href) {
+      rendered = href;
+    } else {
+      rendered = `[${label}](${href})`;
     }
-  );
+    if (!rendered) return "";
+    const idx = renderedLinks.push(rendered) - 1;
+    return `${getLinkSentinel()}${idx}\uE001`;
+  });
 
   // Headings
   s = s.replace(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi, (_m, inner: string) => {
