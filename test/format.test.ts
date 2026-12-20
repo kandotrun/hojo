@@ -198,6 +198,7 @@ it("handles quoted > in anchor attributes, custom <a-*> elements, non-ASCII attr
     '<p><a-card><a href="https://example.go.jp/apply">申請案内</a></a-card></p>',
     '<p><a data-💡href="https://wrong.example" href="https://example.go.jp/real">正式案内</a></p>',
     '<p><a href=https://example.go.jp/>トップ</a></p>',
+    '<p>İ <A href="https://example.go.jp/unicode">多言語案内</A></p>',
     '<p><a href="https://example.go.jp/?filter=x>1">未閉鎖テキスト</p>',
   ].join("");
   const md = htmlToMarkdown(html);
@@ -206,6 +207,7 @@ it("handles quoted > in anchor attributes, custom <a-*> elements, non-ASCII attr
   expect(md).toContain("[申請案内](https://example.go.jp/apply)");
   expect(md).toContain("[正式案内](https://example.go.jp/real)");
   expect(md).toContain("[トップ](https://example.go.jp/)");
+  expect(md).toContain("İ [多言語案内](https://example.go.jp/unicode)");
   expect(md).toContain("未閉鎖テキスト");
   expect(md).not.toContain("wrong.example");
   expect(md).not.toContain('1">');

@@ -265,25 +265,22 @@ function replaceAnchorTags(
   html: string,
   renderAnchor: (rawHref: string, inner: string) => string,
 ): string {
-  const lower = html.toLowerCase();
+  // Match exact <a> opening tags directly on `html` so Unicode characters whose
+  // lowercase expansion changes length (e.g. U+0130 "İ") never shift offsets.
+  const openAnchorRe = /<a(?=[\s/>])/gi;
   const closeAnchorRe = /<\/a\s*>/gi;
   let out = "";
   let pos = 0;
 
   while (pos < html.length) {
-    const start = lower.indexOf("<a", pos);
-    if (start === -1) {
+    openAnchorRe.lastIndex = pos;
+    const openMatch = openAnchorRe.exec(html);
+    if (!openMatch) {
       out += html.slice(pos);
       break;
     }
 
-    // Require an exact <a> tag name so custom elements like <a-card> are never consumed.
-    const nextCh = html.charAt(start + 2);
-    if (nextCh !== ">" && nextCh !== "/" && !/\s/.test(nextCh)) {
-      out += html.slice(pos, start + 2);
-      pos = start + 2;
-      continue;
-    }
+    const start = openMatch.index;
 
     // Scan opening tag attributes in a quote-aware manner so '>' inside quotes does not end the tag.
     let openEnd = -1;
