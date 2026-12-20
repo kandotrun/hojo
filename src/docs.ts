@@ -267,7 +267,8 @@ curl -s -H "Accept: application/json" https://hojo.2-38.com/</code></pre>
         ｜ ソースコード: <a href="https://github.com/kandotrun/hojo" target="_blank" rel="noopener">github.com/kandotrun/hojo</a>
       </p>
       <p>※ 最新かつ正確な募集要項・締切日時は必ず Jグランツ公式ページおよび公募要領でご確認ください。</p>
-    </footer>
+        <p>Feedback / 要望・不具合報告: <a href="https://kan.2-38.com/feedback" target="_blank" rel="noopener noreferrer">kan.2-38.com/feedback</a>（AI エージェントは <a href="https://kan.2-38.com/SKILL.md" target="_blank" rel="noopener noreferrer">SKILL.md</a> / <code>https://kan.2-38.com/mcp</code>）</p>
+  </footer>
   </main>
   <script>
     const btn = document.getElementById("copy-prompt");
