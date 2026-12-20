@@ -247,6 +247,20 @@ export function decodeHtmlEntities(input: string): string {
   });
 }
 
+const HTML_ATTR_RE =
+  /([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
+
+function extractHrefAttr(attrs: string): string | null {
+  HTML_ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HTML_ATTR_RE.exec(attrs)) !== null) {
+    if (match[1]?.toLowerCase() === "href") {
+      return match[2] ?? match[3] ?? match[4] ?? "";
+    }
+  }
+  return null;
+}
+
 export function htmlToMarkdown(raw?: string | null): string {
   if (!raw) return "";
 
@@ -278,9 +292,13 @@ export function htmlToMarkdown(raw?: string | null): string {
 
   // Links: <a href="...">text</a>
   s = s.replace(
-    /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
-    (_m, h1: string, h2: string, h3: string, inner: string) => {
-      const href = decodeHtmlEntities((h1 || h2 || h3 || "").trim());
+    /<a\b([^>]*)>([\s\S]*?)<\/a>/gi,
+    (_m, attrs: string, inner: string) => {
+      const rawHref = extractHrefAttr(attrs);
+      if (rawHref === null) {
+        return inner;
+      }
+      const href = decodeHtmlEntities(rawHref.trim());
       const label = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
       let rendered: string;
       if (!href || !/^https?:\/\//i.test(href)) {

@@ -168,3 +168,25 @@ it("preserves escaped entities in links without double-decoding and handles uppe
   expect(md).not.toContain("****");
   expect(decodeHtmlEntities("&#X3042;&#xD800;&#1114112;")).toBe("あ&#xD800;&#1114112;");
 });
+
+it("extracts exact href attributes without matching data-href or attribute values", () => {
+  const html = [
+    '<p><a data-href="/internal" href="https://example.go.jp/doc">公募要領</a></p>',
+    '<p><a href="https://example.go.jp/apply" data-href="/internal">申請案内</a></p>',
+    '<p><a href="https://example.go.jp/guide" title="see href=https://wrong.example">ガイド</a></p>',
+    '<p><a title="see href=https://wrong.example" href="https://example.go.jp/faq">FAQ</a></p>',
+    '<p><a data-href="https://wrong.example">非リンク</a></p>',
+    '<p><a name="sec1"><strong>対象要件</strong></a></p>',
+    '<p><a href="javascript:alert(1)">安全確認</a></p>',
+  ].join("");
+  const md = htmlToMarkdown(html);
+  expect(md).toContain("[公募要領](https://example.go.jp/doc)");
+  expect(md).toContain("[申請案内](https://example.go.jp/apply)");
+  expect(md).toContain("[ガイド](https://example.go.jp/guide)");
+  expect(md).toContain("[FAQ](https://example.go.jp/faq)");
+  expect(md).toContain("非リンク");
+  expect(md).not.toContain("wrong.example");
+  expect(md).toContain("**対象要件**");
+  expect(md).toContain("安全確認");
+  expect(md).not.toContain("javascript:");
+});
