@@ -212,3 +212,50 @@ it("handles quoted > in anchor attributes, custom <a-*> elements, non-ASCII attr
   expect(md).not.toContain("wrong.example");
   expect(md).not.toContain('1">');
 });
+
+it("strips HTML/Word comments and spaced script/style closures, flattens multiline headings, and drops entity-only bold/heading markup", () => {
+  const html = [
+    '<!--[if gte mso 9]><xml><w:WordDocument>MSWORD_INTERNAL</w:WordDocument></xml><![endif]-->',
+    '<!-- <a href="https://commented.example">コメント内リンク</a> <style>unclosed -->',
+    '<p>コメント後の本文</p>',
+    '<style>.unused{color:blue}</style >',
+    '<script>console.log("hidden")</script >',
+    '<h2>\n  対象<br/>事業\n  について\n</h2>',
+    '<h3>&nbsp;</h3>',
+    '<p><b>&nbsp;</b><strong>&#160;</strong><b>&#x3000;</b></p>',
+    '<p>A<b>&nbsp;</b>B</p>',
+    '<p><b>&amp;amp;確認</b>本文です。</p>',
+  ].join("");
+
+  const md = htmlToMarkdown(html);
+  expect(md).not.toContain("MSWORD_INTERNAL");
+  expect(md).not.toContain("commented.example");
+  expect(md).toContain("コメント後の本文");
+  expect(md).not.toContain("unused");
+  expect(md).not.toContain("hidden");
+  expect(md).toContain("### 対象 事業 について");
+  expect(md).not.toMatch(/^###\s*$/m);
+  expect(md).not.toContain("** **");
+  expect(md).toContain("A B");
+  expect(md).toContain("**&amp;確認**本文です。");
+});
+
+it("ignores comment/script markers inside attributes, stays linear on unclosed comments, and preserves whitespace-only bold spacing", () => {
+  const html = [
+    '<p><a href="https://example.go.jp" title="<!--">申請案内</a><!-- footer --></p>',
+    '<p><a href="https://example.go.jp/style" title="<style>">様式一覧</a></p>',
+    '<p>A<b> </b>B <b></b>C</p>',
+  ].join("");
+  const md = htmlToMarkdown(html);
+  expect(md).toContain("[申請案内](https://example.go.jp)");
+  expect(md).toContain("[様式一覧](https://example.go.jp/style)");
+  expect(md).not.toContain("footer");
+  expect(md).toContain("A B C");
+
+  const unclosedComments = "<!--x>".repeat(10_000) + "<p>末尾本文</p>";
+  const start = performance.now();
+  const unclosedMd = htmlToMarkdown(unclosedComments);
+  const elapsedMs = performance.now() - start;
+  expect(unclosedMd).toContain("末尾本文");
+  expect(elapsedMs).toBeLessThan(1000);
+});
