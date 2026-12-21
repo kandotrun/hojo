@@ -340,8 +340,8 @@ export function htmlToMarkdown(raw?: string | null): string {
   if (!raw) return "";
 
   let s = raw.replace(/\r\n?/g, "\n");
-  // Drop script/style blocks completely
-  s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  // Drop script/style blocks and HTML comments (including MS Word conditional comments) in one pass
+  s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
 
   // Stash rendered links behind a collision-free placeholder so later tag stripping
   // and entity decoding do not strip decoded angle brackets or double-decode URLs.
@@ -382,16 +382,28 @@ export function htmlToMarkdown(raw?: string | null): string {
     return `${getLinkSentinel()}${idx}\uE001`;
   });
 
+  const isVisiblyEmpty = (rawHtmlInner: string): boolean =>
+    decodeHtmlEntities(rawHtmlInner).replace(/[\s\u00a0\u3000]+/g, "") === "";
+
   // Headings
-  s = s.replace(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi, (_m, inner: string) => {
-    const clean = inner.replace(/<[^>]+>/g, "").trim();
-    return clean ? `\n\n### ${clean}\n\n` : "\n";
+  s = s.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, _level: string, inner: string) => {
+    const clean = inner
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return clean && !isVisiblyEmpty(clean) ? `\n\n### ${clean}\n\n` : "\n";
   });
 
   // Bold / strong (only inline non-empty)
-  s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _tag: string, inner: string) => {
-    const clean = inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-    return clean ? `**${clean}**` : "";
+  s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _tag: string, inner: string) => {
+    const clean = inner
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return "";
+    return isVisiblyEmpty(clean) ? clean : `**${clean}**`;
   });
 
   // List items
