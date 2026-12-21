@@ -336,12 +336,138 @@ function replaceAnchorTags(
   return out;
 }
 
+function findHtmlTagEnd(
+  html: string,
+  from: number,
+  lastDoubleQuote: number,
+  lastSingleQuote: number,
+  lastGt: number,
+): number {
+  if (from > lastGt) return -1;
+  let quote: '"' | "'" | null = null;
+  for (let i = from; i < html.length; i++) {
+    const ch = html.charAt(i);
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' && i < lastDoubleQuote) {
+      quote = '"';
+    } else if (ch === "'" && i < lastSingleQuote) {
+      quote = "'";
+    } else if (ch === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function stripNonContentHtml(html: string): string {
+  const lastDoubleQuote = html.lastIndexOf('"');
+  const lastSingleQuote = html.lastIndexOf("'");
+  const lastGt = html.lastIndexOf(">");
+  const closeScriptRe = /<\/script\s*>/gi;
+  const closeStyleRe = /<\/style\s*>/gi;
+
+  let hasCommentClose = true;
+  let hasScriptClose = true;
+  let hasStyleClose = true;
+  let out = "";
+  let pos = 0;
+
+  while (pos < html.length) {
+    const lt = html.indexOf("<", pos);
+    if (lt === -1) {
+      out += html.slice(pos);
+      break;
+    }
+
+    out += html.slice(pos, lt);
+
+    if (html.startsWith("<!--", lt)) {
+      if (hasCommentClose) {
+        const closeIdx = html.indexOf("-->", lt + 4);
+        if (closeIdx !== -1) {
+          pos = closeIdx + 3;
+          continue;
+        }
+        hasCommentClose = false;
+      }
+      out += "<!--";
+      pos = lt + 4;
+      continue;
+    }
+
+    const next = html.charAt(lt + 1);
+    if (next === "/" || (next >= "A" && next <= "Z") || (next >= "a" && next <= "z")) {
+      let nameEnd = lt + (next === "/" ? 2 : 1);
+      while (nameEnd < html.length) {
+        const c = html.charCodeAt(nameEnd);
+        const isTagNameChar =
+          (c >= 65 && c <= 90) || // A-Z
+          (c >= 97 && c <= 122) || // a-z
+          (c >= 48 && c <= 57) || // 0-9
+          c === 45 || // -
+          c === 58; // :
+        if (!isTagNameChar) break;
+        nameEnd += 1;
+      }
+
+      const openEnd = findHtmlTagEnd(
+        html,
+        nameEnd,
+        lastDoubleQuote,
+        lastSingleQuote,
+        lastGt,
+      );
+      if (openEnd === -1) {
+        out += html.slice(lt);
+        break;
+      }
+
+      if (next !== "/") {
+        const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
+        const afterName = html.charAt(nameEnd);
+        const validBoundary =
+          afterName === ">" || afterName === "/" || /\s/.test(afterName);
+
+        if (validBoundary && (tagName === "script" || tagName === "style")) {
+          const isScript = tagName === "script";
+          const canClose = isScript ? hasScriptClose : hasStyleClose;
+          if (canClose) {
+            const closeRe = isScript ? closeScriptRe : closeStyleRe;
+            closeRe.lastIndex = openEnd + 1;
+            const closeMatch = closeRe.exec(html);
+            if (closeMatch) {
+              pos = closeMatch.index + closeMatch[0].length;
+              continue;
+            }
+            if (isScript) {
+              hasScriptClose = false;
+            } else {
+              hasStyleClose = false;
+            }
+          }
+        }
+      }
+
+      out += html.slice(lt, openEnd + 1);
+      pos = openEnd + 1;
+      continue;
+    }
+
+    out += "<";
+    pos = lt + 1;
+  }
+
+  return out;
+}
+
 export function htmlToMarkdown(raw?: string | null): string {
   if (!raw) return "";
 
   let s = raw.replace(/\r\n?/g, "\n");
-  // Drop script/style blocks and HTML comments (including MS Word conditional comments) in one pass
-  s = s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  // Drop script/style blocks and HTML comments (including MS Word conditional comments)
+  // in a single linear, quote-aware pass.
+  s = stripNonContentHtml(s);
 
   // Stash rendered links behind a collision-free placeholder so later tag stripping
   // and entity decoding do not strip decoded angle brackets or double-decode URLs.
@@ -397,13 +523,13 @@ export function htmlToMarkdown(raw?: string | null): string {
 
   // Bold / strong (only inline non-empty)
   s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _tag: string, inner: string) => {
-    const clean = inner
+    const normalized = inner
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!clean) return "";
-    return isVisiblyEmpty(clean) ? clean : `**${clean}**`;
+      .replace(/\s+/g, " ");
+    const clean = normalized.trim();
+    if (!clean || isVisiblyEmpty(clean)) return normalized;
+    return `**${clean}**`;
   });
 
   // List items

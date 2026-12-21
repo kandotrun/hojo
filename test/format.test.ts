@@ -239,3 +239,23 @@ it("strips HTML/Word comments and spaced script/style closures, flattens multili
   expect(md).toContain("A B");
   expect(md).toContain("**&amp;確認**本文です。");
 });
+
+it("ignores comment/script markers inside attributes, stays linear on unclosed comments, and preserves whitespace-only bold spacing", () => {
+  const html = [
+    '<p><a href="https://example.go.jp" title="<!--">申請案内</a><!-- footer --></p>',
+    '<p><a href="https://example.go.jp/style" title="<style>">様式一覧</a></p>',
+    '<p>A<b> </b>B <b></b>C</p>',
+  ].join("");
+  const md = htmlToMarkdown(html);
+  expect(md).toContain("[申請案内](https://example.go.jp)");
+  expect(md).toContain("[様式一覧](https://example.go.jp/style)");
+  expect(md).not.toContain("footer");
+  expect(md).toContain("A B C");
+
+  const unclosedComments = "<!--x>".repeat(10_000) + "<p>末尾本文</p>";
+  const start = performance.now();
+  const unclosedMd = htmlToMarkdown(unclosedComments);
+  const elapsedMs = performance.now() - start;
+  expect(unclosedMd).toContain("末尾本文");
+  expect(elapsedMs).toBeLessThan(1000);
+});
