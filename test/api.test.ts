@@ -294,4 +294,29 @@ describe("REST API endpoints", () => {
     expect(data.items[0]?.remainingDays).toBe(14);
     expect(data.items[0]?.deadlineDisplay).toContain("残り14日");
   });
+
+  it("returns HTTP 404 and Japanese MCP not-found text when upstream jGrants responds with HTTP 404 for a subsidy ID", async () => {
+    const fetch404 = (async () => new Response("Not Found", { status: 404 })) as typeof fetch;
+    const app = createApp({ fetchImpl: fetch404, nowMs: () => FIXED_NOW, disableCache: true });
+
+    const restRes = await app.request("https://hojo.2-38.com/v1/subsidies/a0WJ200000UNKNOWN");
+    expect(restRes.status).toBe(404);
+
+    const mcpRes = await app.request("https://hojo.2-38.com/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_subsidy", arguments: { id: "a0WJ200000UNKNOWN" } },
+      }),
+    });
+    expect(mcpRes.status).toBe(200);
+    const body = (await mcpRes.json()) as {
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0]?.text).toContain("見つかりませんでした");
+  });
 });
