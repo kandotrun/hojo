@@ -292,11 +292,28 @@ function sortRawSubsidies(
   }
 }
 
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 async function fetchCachedJson<T>(
   url: string,
   ttlSeconds: number,
-  options: JGrantsClientOptions = {}
-): Promise<T> {
+  options?: JGrantsClientOptions,
+  allowNotFound?: false
+): Promise<T>;
+async function fetchCachedJson<T>(
+  url: string,
+  ttlSeconds: number,
+  options: JGrantsClientOptions | undefined,
+  allowNotFound: true
+): Promise<T | null>;
+async function fetchCachedJson<T>(
+  url: string,
+  ttlSeconds: number,
+  options: JGrantsClientOptions = {},
+  allowNotFound = false
+): Promise<T | null> {
   const fetchFn = options.fetchImpl ?? fetch;
   const cache = options.disableCache ? null : getEdgeCache();
   const cacheKey = new Request(url, { method: "GET" });
@@ -305,7 +322,10 @@ async function fetchCachedJson<T>(
     try {
       const hit = await cache.match(cacheKey);
       if (hit) {
-        return (await hit.json()) as T;
+        const cached: unknown = await hit.json();
+        if (isJsonRecord(cached)) {
+          return cached as T;
+        }
       }
     } catch {
       // Ignore cache read failures and fall back to upstream
@@ -329,6 +349,9 @@ async function fetchCachedJson<T>(
   }
 
   if (!response.ok) {
+    if (allowNotFound && response.status === 404) {
+      return null;
+    }
     throw new JGrantsUpstreamError(
       `JグランツAPIがエラーを返しました (HTTP ${response.status})`,
       response.status >= 400 && response.status < 500 ? 502 : 503
@@ -336,11 +359,14 @@ async function fetchCachedJson<T>(
   }
 
   const bodyText = await response.text();
-  let parsed: T;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(bodyText) as T;
+    parsed = JSON.parse(bodyText);
   } catch {
     throw new JGrantsUpstreamError("JグランツAPIのJSON解析に失敗しました", 502);
+  }
+  if (!isJsonRecord(parsed)) {
+    throw new JGrantsUpstreamError("JグランツAPIのJSON形式が不正です", 502);
   }
 
   if (cache) {
@@ -358,7 +384,7 @@ async function fetchCachedJson<T>(
     }
   }
 
-  return parsed;
+  return parsed as T;
 }
 
 async function fetchSubsidiesForKeywords(
@@ -450,7 +476,7 @@ export async function searchSubsidies(
   const deduped: RawListSubsidy[] = [];
   const seenIds = new Set<string>();
   for (const item of rawList) {
-    const id = item?.id?.trim();
+    const id = item && typeof item === "object" && typeof item.id === "string" ? item.id.trim() : "";
     if (!id || seenIds.has(id)) continue;
     seenIds.add(id);
     deduped.push(item);
@@ -511,7 +537,7 @@ export async function listClosingSoon(
   const deduped: RawListSubsidy[] = [];
   const seenIds = new Set<string>();
   for (const item of rawList) {
-    const id = item?.id?.trim();
+    const id = item && typeof item === "object" && typeof item.id === "string" ? item.id.trim() : "";
     if (!id || seenIds.has(id)) continue;
     const endMs = parseValidTimestamp(item.acceptance_end_datetime);
     // Exclude already-expired subsidies in closing-soon list
@@ -562,9 +588,15 @@ export async function getSubsidyById(
   }
 
   const url = `${JGRANTS_BASE_URL}/v1/public/subsidies/id/${encodeURIComponent(id)}`;
-  const data = await fetchCachedJson<RawDetailResponse>(url, DETAIL_CACHE_TTL_SECONDS, options);
+  const data = await fetchCachedJson<RawDetailResponse>(
+    url,
+    DETAIL_CACHE_TTL_SECONDS,
+    options,
+    true
+  );
+  if (!data) return null;
   const raw = Array.isArray(data.result) ? data.result[0] : undefined;
-  if (!raw) return null;
+  if (!raw || typeof raw !== "object") return null;
 
   const nowMs = (options.nowMs ?? Date.now)();
   return normalizeDetail(raw, nowMs, clampMaxChars(maxChars));

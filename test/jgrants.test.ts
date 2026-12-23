@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_KEYWORDS,
   JGrantsUpstreamError,
+  getSubsidyById,
   listClosingSoon,
   searchSubsidies,
 } from "../src/jgrants";
@@ -364,5 +365,86 @@ describe("jGrants multi-keyword default broad sweep", () => {
       "ID_LATE",
       "ID_NULL_DATES",
     ]);
+  });
+});
+
+describe("upstream 404 handling and malformed JSON/row resilience", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("maps upstream HTTP 404 to null in getSubsidyById without masking HTTP 500/503", async () => {
+    const fetch404 = (async () => new Response("Not Found", { status: 404 })) as typeof fetch;
+    const missing = await getSubsidyById("a0WJ200000MISSING", 4000, {
+      fetchImpl: fetch404,
+      nowMs: () => FIXED_NOW,
+      disableCache: true,
+    });
+    expect(missing).toBeNull();
+
+    const fetch503 = (async () => new Response("Unavailable", { status: 503 })) as typeof fetch;
+    await expect(
+      getSubsidyById("a0WJ200000MISSING", 4000, {
+        fetchImpl: fetch503,
+        nowMs: () => FIXED_NOW,
+        disableCache: true,
+      })
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("rejects non-object JSON payloads with 502 and never writes them to Edge Cache", async () => {
+    const putMock = vi.fn(async () => undefined);
+    const matchMock = vi.fn(async () => undefined);
+    vi.stubGlobal("caches", { default: { match: matchMock, put: putMock } });
+
+    for (const payload of ["null", "[]", '"unexpected"']) {
+      const fetchBad = (async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
+
+      await expect(
+        searchSubsidies({ keyword: "省エネ" }, { fetchImpl: fetchBad, nowMs: () => FIXED_NOW })
+      ).rejects.toMatchObject({ name: "JGrantsUpstreamError", status: 502 });
+
+      await expect(
+        getSubsidyById("a0WJ200000TEST0001", 4000, { fetchImpl: fetchBad, nowMs: () => FIXED_NOW })
+      ).rejects.toMatchObject({ name: "JGrantsUpstreamError", status: 502 });
+    }
+
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it("skips malformed list entries with non-string ids without throwing TypeError", async () => {
+    const fetchMalformedRows = (async () =>
+      new Response(
+        JSON.stringify({
+          metadata: { resultset: { count: 3 } },
+          result: [
+            null,
+            { id: 12345, title: "数値IDレコード" },
+            {
+              id: "ID_VALID_001",
+              title: "正常な補助金",
+              target_area_search: "広島県",
+              acceptance_end_datetime: "2026-12-25T08:00:00.000Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+
+    const searchRes = await searchSubsidies(
+      { keyword: "正常" },
+      { fetchImpl: fetchMalformedRows, nowMs: () => FIXED_NOW, disableCache: true }
+    );
+    expect(searchRes.items.map((x) => x.id)).toEqual(["ID_VALID_001"]);
+
+    const closingRes = await listClosingSoon(
+      { keyword: "正常" },
+      { fetchImpl: fetchMalformedRows, nowMs: () => FIXED_NOW, disableCache: true }
+    );
+    expect(closingRes.items.map((x) => x.id)).toEqual(["ID_VALID_001"]);
   });
 });
